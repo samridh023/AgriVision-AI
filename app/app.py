@@ -849,6 +849,18 @@ if page == "Home":
     with c3:
         st.markdown("### 📄")
         st.write("PDF Health Reports")
+        st.subheader("Chart Rendering Test")
+
+test_df = pd.DataFrame({
+    "Plant": ["Apple", "Tomato", "Potato"],
+    "Predictions": [10, 20, 15]
+})
+
+st.bar_chart(
+    test_df,
+    x="Plant",
+    y="Predictions"
+)
 
 
 # =====================================================
