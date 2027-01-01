@@ -11,6 +11,7 @@ import matplotlib.pyplot as plt
 
 from PIL import Image
 from datetime import datetime
+from pathlib import Path
 from reportlab.lib import colors
 from reportlab.lib.pagesizes import A4
 from reportlab.platypus import (
@@ -22,7 +23,7 @@ from reportlab.lib.units import inch
 
 
 # =====================================================
-# PAGE CONFIGURATION
+# CONFIGURATION
 # =====================================================
 
 st.set_page_config(
@@ -31,13 +32,10 @@ st.set_page_config(
     layout="wide"
 )
 
-MODEL_PATH = "models/plant_disease_model_repaired.keras"
-DB_PATH = "agrivision_history.db"
+BASE_DIR = Path(__file__).resolve().parent.parent
+MODEL_PATH = BASE_DIR / "models" / "plant_disease_model_repaired.keras"
+DB_PATH = BASE_DIR / "agrivision_history.db"
 
-
-# =====================================================
-# 38 PLANTVILLAGE CLASSES
-# =====================================================
 
 CLASS_NAMES = [
     "Apple___Apple_scab",
@@ -82,180 +80,114 @@ CLASS_NAMES = [
 
 
 # =====================================================
-# CUSTOM CSS
+# CSS
 # =====================================================
 
 st.markdown("""
 <style>
 .stApp {
-    background-color: #f5f9f5 !important;
-    color: #1f2937 !important;
+    background-color: #f5f9f5;
+    color: #1f2937;
 }
-
-section[data-testid="stMain"] {
-    background-color: #f5f9f5 !important;
-}
-
 .block-container {
     padding-top: 2rem;
     padding-bottom: 2rem;
 }
-
-.stApp h1,
-.stApp h2,
-.stApp h3,
-.stApp h4,
-.stApp h5 {
+h1, h2, h3, h4 {
     color: #14532d !important;
 }
-
-.stApp p,
-.stApp li,
-.stApp label,
-.stApp .stMarkdown,
-.stApp [data-testid="stCaptionContainer"] {
-    color: #26352b !important;
+p, label, li {
+    color: #26352b;
 }
-
-.main-title {
-    font-size: 38px;
-    font-weight: 800;
-    color: #14532d !important;
-}
-
-.subtitle {
-    font-size: 16px;
-    color: #52665a !important;
-}
-
 section[data-testid="stSidebar"] {
-    background-color: #e7f2e8 !important;
+    background-color: #e7f2e8;
 }
-
-section[data-testid="stSidebar"] * {
-    color: #14532d !important;
-}
-
 div[data-testid="stMetric"] {
-    background-color: #ffffff !important;
-    border: 1px solid #dce8df !important;
-    padding: 15px;
-    border-radius: 12px;
+    background: white;
+    border: 1px solid #dce8df;
+    padding: 12px;
+    border-radius: 10px;
 }
-
-div[data-testid="stMetric"] label,
-div[data-testid="stMetric"] [data-testid="stMetricValue"],
-div[data-testid="stMetric"] [data-testid="stMetricDelta"] {
-    color: #14532d !important;
-}
-
-.stButton button,
-.stDownloadButton button {
+.stButton button, .stDownloadButton button {
     border-radius: 8px;
     font-weight: 600;
 }
-
-.stTextInput input,
-.stNumberInput input,
-.stSelectbox div[data-baseweb="select"],
-.stTextArea textarea {
-    background-color: #ffffff !important;
-    color: #1f2937 !important;
-}
-
-[data-testid="stFileUploader"] {
-    background-color: #ffffff !important;
-    border-radius: 10px;
-}
-
-[data-testid="stAlert"] {
-    border-radius: 10px;
-}
-
-.stProgress > div > div > div {
-    background-color: #16a34a !important;
-}
-
 hr {
-    border-color: #d5e4d7 !important;
-}
-
-.stRadio label {
-    color: #14532d !important;
+    border-color: #d5e4d7;
 }
 </style>
 """, unsafe_allow_html=True)
 
 
 # =====================================================
-# DATABASE FUNCTIONS
+# DATABASE
 # =====================================================
 
+def db_connection():
+    return sqlite3.connect(str(DB_PATH), timeout=30)
+
+
 def init_database():
-    conn = sqlite3.connect(DB_PATH)
-
-    conn.execute("""
-        CREATE TABLE IF NOT EXISTS predictions (
-            id INTEGER PRIMARY KEY AUTOINCREMENT,
-            timestamp TEXT,
-            plant TEXT,
-            disease TEXT,
-            confidence REAL
-        )
-    """)
-
-    conn.commit()
-    conn.close()
+    with db_connection() as conn:
+        conn.execute("""
+            CREATE TABLE IF NOT EXISTS predictions (
+                id INTEGER PRIMARY KEY AUTOINCREMENT,
+                timestamp TEXT,
+                plant TEXT,
+                disease TEXT,
+                confidence REAL
+            )
+        """)
+        conn.commit()
 
 
 def save_prediction(plant, disease, confidence):
-    conn = sqlite3.connect(DB_PATH)
-
-    conn.execute("""
-        INSERT INTO predictions
-        (timestamp, plant, disease, confidence)
-        VALUES (?, ?, ?, ?)
-    """, (
-        datetime.now().strftime("%Y-%m-%d %H:%M:%S"),
-        plant,
-        disease,
-        float(confidence)
-    ))
-
-    conn.commit()
-    conn.close()
+    with db_connection() as conn:
+        conn.execute("""
+            INSERT INTO predictions
+            (timestamp, plant, disease, confidence)
+            VALUES (?, ?, ?, ?)
+        """, (
+            datetime.now().strftime("%Y-%m-%d %H:%M:%S"),
+            str(plant),
+            str(disease),
+            float(confidence)
+        ))
+        conn.commit()
 
 
 def get_history():
-    conn = sqlite3.connect(DB_PATH)
-
-    df = pd.read_sql_query(
-        "SELECT * FROM predictions ORDER BY id DESC",
-        conn
-    )
-
-    conn.close()
+    with db_connection() as conn:
+        df = pd.read_sql_query(
+            "SELECT id, timestamp, plant, disease, confidence "
+            "FROM predictions ORDER BY id DESC",
+            conn
+        )
     return df
 
 
 def clear_database():
-    conn = sqlite3.connect(DB_PATH)
-    conn.execute("DELETE FROM predictions")
-    conn.commit()
-    conn.close()
+    with db_connection() as conn:
+        conn.execute("DELETE FROM predictions")
+        conn.commit()
 
 
 init_database()
 
 
 # =====================================================
-# LOAD MODEL
+# MODEL
 # =====================================================
 
 @st.cache_resource
 def load_model():
+    if not MODEL_PATH.exists():
+        raise FileNotFoundError(
+            f"Model file not found: {MODEL_PATH}"
+        )
+
     return tf.keras.models.load_model(
-        MODEL_PATH,
+        str(MODEL_PATH),
         compile=False
     )
 
@@ -263,11 +195,10 @@ def load_model():
 try:
     model = load_model()
     model_loaded = True
-
-except Exception as e:
-    model_loaded = False
+except Exception as error:
     model = None
-    st.error(f"Model loading error: {e}")
+    model_loaded = False
+    st.error(f"Model loading error: {error}")
 
 
 # =====================================================
@@ -275,79 +206,68 @@ except Exception as e:
 # =====================================================
 
 def format_name(name):
-    return (
-        name.replace("___", " - ")
-        .replace("_", " ")
-        .replace(",", "")
-    )
+    return str(name).replace("___", " - ").replace("_", " ").replace(",", "")
 
 
 def get_plant_name(disease):
-    return disease.split("___")[0].replace("_", " ")
+    return str(disease).split("___")[0].replace("_", " ")
 
 
 def get_advice(disease):
-
     if "healthy" in disease.lower():
         return (
             "No disease detected by the model.",
-            "Continue regular watering, proper sunlight, "
-            "and routine plant monitoring."
+            "Continue regular watering, proper sunlight and routine monitoring."
         )
+
+    plant = get_plant_name(disease)
 
     advice = {
         "Apple": (
-            "Leaf spots, discolouration or fungal symptoms.",
-            "Remove severely affected leaves. Avoid overhead watering "
-            "and maintain good air circulation."
+            "Possible fungal leaf symptoms.",
+            "Remove severely affected leaves and maintain good airflow."
         ),
         "Tomato": (
             "Possible fungal, bacterial or viral symptoms.",
-            "Remove affected leaves where appropriate. Avoid wetting "
-            "foliage and monitor nearby plants."
+            "Avoid wetting foliage and monitor nearby plants."
         ),
         "Potato": (
-            "Possible early blight or late blight symptoms.",
-            "Remove affected plant material and avoid excessive leaf "
-            "moisture. Seek local agricultural guidance."
+            "Possible early or late blight symptoms.",
+            "Remove affected plant material and seek local agricultural advice."
         ),
         "Grape": (
             "Possible fungal disease symptoms.",
-            "Remove affected leaves and improve airflow around the plant."
+            "Remove affected leaves and improve airflow."
         ),
-        "Corn (maize)": (
+        "Corn": (
             "Possible leaf spot or rust symptoms.",
-            "Monitor disease spread and remove heavily affected plant "
-            "material where appropriate."
+            "Monitor disease spread and maintain field hygiene."
         ),
         "Peach": (
             "Possible bacterial leaf spot symptoms.",
-            "Avoid overhead irrigation and remove severely affected "
-            "plant material."
+            "Avoid overhead irrigation."
         ),
         "Pepper": (
             "Possible bacterial leaf spot symptoms.",
-            "Maintain clean growing conditions and avoid wet foliage."
+            "Maintain clean growing conditions."
         ),
-        "Cherry (including sour)": (
+        "Cherry": (
             "Possible powdery mildew symptoms.",
-            "Improve airflow and remove severely affected plant material."
+            "Improve airflow around the plant."
         ),
         "Strawberry": (
-            "Possible leaf scorch or fungal symptoms.",
-            "Remove affected leaves and avoid prolonged leaf wetness."
+            "Possible leaf scorch symptoms.",
+            "Remove affected leaves where appropriate."
         ),
         "Squash": (
             "Possible powdery mildew symptoms.",
-            "Improve airflow and monitor the spread of white powdery patches."
+            "Monitor the spread of white patches."
         ),
         "Orange": (
             "Possible citrus greening symptoms.",
-            "Contact a local agricultural expert for confirmation and advice."
+            "Contact an agricultural expert for confirmation."
         )
     }
-
-    plant = get_plant_name(disease)
 
     for key, value in advice.items():
         if key.lower() in plant.lower():
@@ -355,8 +275,7 @@ def get_advice(disease):
 
     return (
         "Visible symptoms may indicate plant disease.",
-        "Monitor the plant and consult a local agricultural expert "
-        "before applying treatment."
+        "Consult a local agricultural expert before treatment."
     )
 
 
@@ -365,7 +284,6 @@ def get_advice(disease):
 # =====================================================
 
 def generate_gradcam(model, image_array, class_index):
-
     try:
         backbone = model.get_layer("mobilenetv2_1.00_160")
 
@@ -377,56 +295,35 @@ def generate_gradcam(model, image_array, class_index):
         normalized = (image_array / 127.5) - 1.0
 
         with tf.GradientTape() as tape:
-            features = grad_model(
-                normalized,
-                training=False
-            )
+            features = grad_model(normalized, training=False)
 
             x = model.get_layer(
                 "global_average_pooling2d"
             )(features)
 
-            x = model.get_layer(
-                "dropout"
-            )(x, training=False)
-
+            x = model.get_layer("dropout")(x, training=False)
             predictions = model.get_layer("dense")(x)
             loss = predictions[:, class_index]
 
         grads = tape.gradient(loss, features)
 
         if grads is None:
-            raise ValueError("Gradients could not be calculated.")
+            raise ValueError("Gradient calculation failed.")
 
-        pooled_grads = tf.reduce_mean(
-            grads,
-            axis=(0, 1, 2)
-        )
-
-        feature_maps = features[0]
-
-        heatmap = tf.reduce_sum(
-            feature_maps * pooled_grads,
-            axis=-1
-        )
-
+        pooled = tf.reduce_mean(grads, axis=(0, 1, 2))
+        heatmap = tf.reduce_sum(features[0] * pooled, axis=-1)
         heatmap = tf.maximum(heatmap, 0)
 
-        maximum = tf.reduce_max(heatmap)
-
         heatmap = heatmap / (
-            maximum + tf.keras.backend.epsilon()
+            tf.reduce_max(heatmap) + tf.keras.backend.epsilon()
         )
 
-        heatmap = heatmap.numpy()
-
         heatmap = cv2.resize(
-            heatmap,
+            heatmap.numpy(),
             (160, 160)
         )
 
         heatmap = np.uint8(255 * heatmap)
-
         heatmap_color = cv2.applyColorMap(
             heatmap,
             cv2.COLORMAP_JET
@@ -435,161 +332,108 @@ def generate_gradcam(model, image_array, class_index):
         original = np.uint8(image_array[0])
 
         overlay = cv2.addWeighted(
-            original,
-            0.6,
-            heatmap_color,
-            0.4,
+            original, 0.6,
+            heatmap_color, 0.4,
             0
         )
 
-        return cv2.cvtColor(
-            overlay,
-            cv2.COLOR_BGR2RGB
-        )
+        return cv2.cvtColor(overlay, cv2.COLOR_BGR2RGB)
 
-    except Exception as e:
-        st.warning(f"Grad-CAM could not be generated: {e}")
+    except Exception as error:
+        st.warning(f"Grad-CAM unavailable: {error}")
         return np.uint8(image_array[0])
 
 
 # =====================================================
-# EXPERIMENTAL DISEASE SEVERITY
+# EXPERIMENTAL SEVERITY
 # =====================================================
 
-def estimate_disease_severity(pil_image, predicted_disease):
+def estimate_disease_severity(pil_image, disease):
+    image_rgb = np.array(pil_image.convert("RGB"))
 
-    image_rgb = np.array(
-        pil_image.convert("RGB")
-    )
-
-    if "healthy" in predicted_disease.lower():
+    if "healthy" in disease.lower():
         return 0.0, "No disease predicted", image_rgb
 
-    image_bgr = cv2.cvtColor(
-        image_rgb,
-        cv2.COLOR_RGB2BGR
-    )
+    hsv = cv2.cvtColor(image_rgb, cv2.COLOR_RGB2HSV)
 
-    hsv = cv2.cvtColor(
-        image_bgr,
-        cv2.COLOR_BGR2HSV
-    )
-
-    green_mask = cv2.inRange(
-        hsv,
-        np.array([25, 25, 25]),
+    green = cv2.inRange(
+        hsv, np.array([25, 25, 25]),
         np.array([95, 255, 255])
     )
 
-    yellow_mask = cv2.inRange(
-        hsv,
-        np.array([15, 35, 35]),
+    yellow = cv2.inRange(
+        hsv, np.array([15, 35, 35]),
         np.array([40, 255, 255])
     )
 
-    brown_mask = cv2.inRange(
-        hsv,
-        np.array([5, 40, 20]),
+    brown = cv2.inRange(
+        hsv, np.array([5, 40, 20]),
         np.array([25, 255, 200])
     )
 
-    red_mask_1 = cv2.inRange(
-        hsv,
-        np.array([0, 40, 30]),
+    red1 = cv2.inRange(
+        hsv, np.array([0, 40, 30]),
         np.array([10, 255, 255])
     )
 
-    red_mask_2 = cv2.inRange(
-        hsv,
-        np.array([170, 40, 30]),
+    red2 = cv2.inRange(
+        hsv, np.array([170, 40, 30]),
         np.array([180, 255, 255])
     )
 
-    leaf_mask = (
-        green_mask
-        | yellow_mask
-        | brown_mask
-        | red_mask_1
-        | red_mask_2
-    )
+    leaf_mask = green | yellow | brown | red1 | red2
 
     kernel = np.ones((5, 5), np.uint8)
 
     leaf_mask = cv2.morphologyEx(
-        leaf_mask,
-        cv2.MORPH_OPEN,
-        kernel
+        leaf_mask, cv2.MORPH_OPEN, kernel
     )
 
     leaf_mask = cv2.morphologyEx(
-        leaf_mask,
-        cv2.MORPH_CLOSE,
-        kernel
+        leaf_mask, cv2.MORPH_CLOSE, kernel
     )
 
-    dark_mask = cv2.inRange(
-        hsv,
-        np.array([0, 35, 0]),
+    dark = cv2.inRange(
+        hsv, np.array([0, 35, 0]),
         np.array([180, 255, 65])
     )
 
-    discoloured_mask = (
-        yellow_mask
-        | brown_mask
-        | red_mask_1
-        | red_mask_2
-        | dark_mask
-    )
+    affected = yellow | brown | red1 | red2 | dark
 
-    discoloured_mask = cv2.bitwise_and(
-        discoloured_mask,
-        leaf_mask
-    )
+    affected = cv2.bitwise_and(affected, leaf_mask)
 
     leaf_pixels = cv2.countNonZero(leaf_mask)
-
-    affected_pixels = cv2.countNonZero(
-        discoloured_mask
-    )
+    affected_pixels = cv2.countNonZero(affected)
 
     if leaf_pixels < 100:
         return None, "Unable to estimate", image_rgb
 
-    severity_percent = (
-        affected_pixels / leaf_pixels
-    ) * 100
-
-    severity_percent = min(
-        max(severity_percent, 0.0),
-        100.0
+    percent = min(
+        max((affected_pixels / leaf_pixels) * 100, 0),
+        100
     )
 
-    if severity_percent < 10:
-        severity_label = "Low"
-    elif severity_percent < 30:
-        severity_label = "Moderate"
-    elif severity_percent < 60:
-        severity_label = "High"
+    if percent < 10:
+        label = "Low"
+    elif percent < 30:
+        label = "Moderate"
+    elif percent < 60:
+        label = "High"
     else:
-        severity_label = "Severe"
+        label = "Severe"
 
-    severity_visual = image_rgb.copy()
-
+    visual = image_rgb.copy()
     red_overlay = np.zeros_like(image_rgb)
     red_overlay[:, :, 0] = 255
 
-    mask_bool = discoloured_mask > 0
+    mask = affected > 0
 
-    severity_visual[mask_bool] = (
-        0.5 * severity_visual[mask_bool]
-        + 0.5 * red_overlay[mask_bool]
+    visual[mask] = (
+        0.5 * visual[mask] +
+        0.5 * red_overlay[mask]
     ).astype(np.uint8)
 
-    return (
-        severity_percent,
-        severity_label,
-        severity_visual
-    )
+    return percent, label, visual
 
 
 # =====================================================
@@ -597,17 +441,11 @@ def estimate_disease_severity(pil_image, predicted_disease):
 # =====================================================
 
 def create_pdf_report(
-    original_image,
-    gradcam_image,
-    plant,
-    disease,
-    confidence,
-    symptoms,
-    treatment,
-    severity_percent,
-    severity_label
+    original_image, gradcam_image,
+    plant, disease, confidence,
+    symptoms, treatment,
+    severity_percent, severity_label
 ):
-
     buffer = io.BytesIO()
 
     document = SimpleDocTemplate(
@@ -627,10 +465,7 @@ def create_pdf_report(
     )
 
     story.append(
-        Paragraph(
-            "AgriVision AI - Plant Health Report",
-            title_style
-        )
+        Paragraph("AgriVision AI - Plant Health Report", title_style)
     )
 
     story.append(
@@ -642,116 +477,68 @@ def create_pdf_report(
 
     story.append(Spacer(1, 20))
 
-    story.append(
-        Paragraph("Prediction Summary", styles["Heading2"])
-    )
-
     details = [
         ["Parameter", "Result"],
         ["Plant", str(plant)],
-        ["Predicted Disease", format_name(disease)],
-        ["Model Confidence", f"{confidence:.2f}%"],
+        ["Disease", format_name(disease)],
+        ["Confidence", f"{confidence:.2f}%"],
         [
             "Estimated Discoloured Area",
             f"{severity_percent:.2f}%"
-            if severity_percent is not None
-            else "Unavailable"
+            if severity_percent is not None else "Unavailable"
         ],
-        ["Estimated Severity Category", str(severity_label)]
+        ["Estimated Severity", str(severity_label)]
     ]
 
-    table = Table(
-        details,
-        colWidths=[2.4 * inch, 3.5 * inch]
-    )
+    table = Table(details, colWidths=[2.4 * inch, 3.5 * inch])
 
     table.setStyle(TableStyle([
         ("BACKGROUND", (0, 0), (-1, 0), colors.HexColor("#14532d")),
         ("TEXTCOLOR", (0, 0), (-1, 0), colors.white),
         ("GRID", (0, 0), (-1, -1), 0.5, colors.grey),
-        ("PADDING", (0, 0), (-1, -1), 8),
-        ("VALIGN", (0, 0), (-1, -1), "MIDDLE")
+        ("PADDING", (0, 0), (-1, -1), 8)
     ]))
 
-    story.append(table)
-    story.append(Spacer(1, 20))
-
-    story.append(
-        Paragraph("Observed Symptoms", styles["Heading2"])
-    )
-
-    story.append(
-        Paragraph(str(symptoms), styles["BodyText"])
-    )
-
-    story.append(Spacer(1, 12))
-
-    story.append(
-        Paragraph("Suggested Care", styles["Heading2"])
-    )
-
-    story.append(
-        Paragraph(str(treatment), styles["BodyText"])
-    )
-
-    story.append(Spacer(1, 20))
+    story.extend([
+        Spacer(1, 15),
+        Paragraph("Prediction Summary", styles["Heading2"]),
+        table,
+        Spacer(1, 15),
+        Paragraph("Observed Symptoms", styles["Heading2"]),
+        Paragraph(str(symptoms), styles["BodyText"]),
+        Spacer(1, 10),
+        Paragraph("Suggested Care", styles["Heading2"]),
+        Paragraph(str(treatment), styles["BodyText"]),
+        Spacer(1, 15),
+        Paragraph("Uploaded Plant Image", styles["Heading2"])
+    ])
 
     original_buffer = io.BytesIO()
-
-    original_image.resize((400, 400)).save(
-        original_buffer,
-        format="PNG"
-    )
-
+    original_image.save(original_buffer, format="PNG")
     original_buffer.seek(0)
 
     story.append(
-        Paragraph("Uploaded Plant Image", styles["Heading2"])
+        PDFImage(original_buffer, width=2.5 * inch, height=2.5 * inch)
     )
-
-    story.append(
-        PDFImage(
-            original_buffer,
-            width=2.5 * inch,
-            height=2.5 * inch
-        )
-    )
-
-    story.append(Spacer(1, 15))
 
     gradcam_buffer = io.BytesIO()
-
     Image.fromarray(gradcam_image).save(
-        gradcam_buffer,
-        format="PNG"
+        gradcam_buffer, format="PNG"
     )
-
     gradcam_buffer.seek(0)
 
-    story.append(
-        Paragraph("Grad-CAM Visualization", styles["Heading2"])
-    )
-
-    story.append(
-        PDFImage(
-            gradcam_buffer,
-            width=2.5 * inch,
-            height=2.5 * inch
-        )
-    )
-
-    story.append(Spacer(1, 15))
-
-    story.append(
+    story.extend([
+        Spacer(1, 15),
+        Paragraph("Grad-CAM Visualization", styles["Heading2"]),
+        PDFImage(gradcam_buffer, width=2.5 * inch, height=2.5 * inch),
+        Spacer(1, 15),
         Paragraph(
-            "Disclaimer: This report is generated using an AI model. "
-            "The prediction and experimental severity estimate are not "
-            "a substitute for professional agricultural diagnosis. "
-            "The colour-based severity estimate is not a validated "
-            "measurement of infected leaf area.",
+            "Disclaimer: AI predictions and colour-based severity "
+            "estimates are experimental and are not a substitute for "
+            "professional agricultural diagnosis.",
             styles["Italic"]
         )
-    )
+    ])
 
     document.build(story)
     buffer.seek(0)
@@ -760,42 +547,75 @@ def create_pdf_report(
 
 
 # =====================================================
-# CHART HELPER - PNG IMAGE RENDERING
+# CHART RENDERING
 # =====================================================
 
 def display_chart(fig):
+    try:
+        fig.tight_layout()
 
-    buffer = io.BytesIO()
+        buffer = io.BytesIO()
 
-    fig.tight_layout()
+        fig.savefig(
+            buffer,
+            format="png",
+            dpi=150,
+            bbox_inches="tight",
+            facecolor="white"
+        )
 
-    fig.savefig(
-        buffer,
-        format="png",
-        dpi=160,
-        bbox_inches="tight",
-        facecolor="white"
+        image_bytes = buffer.getvalue()
+
+        st.image(
+            image_bytes,
+            use_container_width=True
+        )
+
+        buffer.close()
+
+    except Exception as error:
+        st.error(f"Chart rendering error: {error}")
+
+    finally:
+        plt.close(fig)
+
+
+# =====================================================
+# SAFE HISTORY DATA
+# =====================================================
+
+def prepare_history():
+    df = get_history()
+
+    if df.empty:
+        return df
+
+    required = [
+        "id", "timestamp", "plant",
+        "disease", "confidence"
+    ]
+
+    for column in required:
+        if column not in df.columns:
+            df[column] = None
+
+    df["confidence"] = pd.to_numeric(
+        df["confidence"], errors="coerce"
     )
 
-    buffer.seek(0)
-
-    st.image(
-        buffer,
-        use_container_width=True
+    df["timestamp"] = pd.to_datetime(
+        df["timestamp"], errors="coerce"
     )
 
-    plt.close(fig)
-    buffer.close()
+    df["plant"] = df["plant"].fillna("Unknown")
+    df["disease"] = df["disease"].fillna("Unknown")
+
+    return df
 
 
 # =====================================================
 # NAVIGATION
 # =====================================================
-
-if "page_request" in st.session_state:
-    default_page = st.session_state.pop("page_request")
-else:
-    default_page = "Home"
 
 pages = [
     "Home",
@@ -805,14 +625,16 @@ pages = [
     "About Project"
 ]
 
+if "page_request" in st.session_state:
+    default_page = st.session_state.pop("page_request")
+else:
+    default_page = "Home"
+
 if default_page not in pages:
     default_page = "Home"
 
 st.sidebar.title("🌿 AgriVision AI")
-
-st.sidebar.caption(
-    "AI-powered Plant Health Assistant"
-)
+st.sidebar.caption("AI-powered Plant Health Assistant")
 
 page = st.sidebar.radio(
     "Navigation",
@@ -821,26 +643,19 @@ page = st.sidebar.radio(
 )
 
 st.sidebar.divider()
-
-st.sidebar.info(
-    "Plant disease detection using Deep Learning."
-)
+st.sidebar.info("Plant disease detection using Deep Learning.")
 
 
 # =====================================================
-# HOME PAGE
+# HOME
 # =====================================================
 
 if page == "Home":
 
-    st.markdown(
-        '<div class="main-title">🌿 AgriVision AI</div>',
-        unsafe_allow_html=True
-    )
+    st.title("🌿 AgriVision AI")
 
-    st.markdown(
-        '<div class="subtitle">AI-powered Plant Disease Detection and Health Analysis</div>',
-        unsafe_allow_html=True
+    st.write(
+        "AI-powered Plant Disease Detection and Health Analysis"
     )
 
     st.divider()
@@ -848,32 +663,20 @@ if page == "Home":
     col1, col2 = st.columns(2)
 
     with col1:
-
         st.subheader("Welcome to AgriVision AI")
 
         st.write(
-            "AgriVision AI is a deep learning-based application "
-            "designed to identify plant diseases from leaf images."
-        )
-
-        st.write(
-            "Upload a plant image or capture one using your camera "
+            "Upload a plant leaf image or capture one using your camera "
             "to receive an AI-based prediction."
         )
 
-        st.success(
-            "The current model supports 38 PlantVillage categories."
-        )
+        st.success("Supports 38 PlantVillage categories.")
 
-        if st.button(
-            "Start Disease Detection",
-            type="primary"
-        ):
+        if st.button("Start Disease Detection", type="primary"):
             st.session_state["page_request"] = "Disease Detection"
             st.rerun()
 
     with col2:
-
         st.image(
             "https://images.unsplash.com/photo-1416879595882-3373a0480b5b",
             caption="Healthy plants and agriculture",
@@ -881,22 +684,18 @@ if page == "Home":
         )
 
     st.divider()
-
     st.subheader("Key Features")
 
     c1, c2, c3 = st.columns(3)
 
-    with c1:
-        st.markdown("### 🔬")
-        st.write("AI Disease Detection")
+    c1.markdown("### 🔬")
+    c1.write("AI Disease Detection")
 
-    with c2:
-        st.markdown("### 📊")
-        st.write("Model Analytics")
+    c2.markdown("### 📊")
+    c2.write("Model Analytics")
 
-    with c3:
-        st.markdown("### 📄")
-        st.write("PDF Health Reports")
+    c3.markdown("### 📄")
+    c3.write("PDF Health Reports")
 
 
 # =====================================================
@@ -907,14 +706,8 @@ elif page == "Disease Detection":
 
     st.title("🔬 Plant Disease Detection")
 
-    st.write(
-        "Upload a leaf image or capture a photo using your camera."
-    )
-
     if not model_loaded:
-        st.error(
-            "Model is not loaded. Please check the model file."
-        )
+        st.error("Model is not loaded. Check model file and path.")
         st.stop()
 
     input_method = st.radio(
@@ -924,40 +717,32 @@ elif page == "Disease Detection":
     )
 
     if input_method == "Upload Image":
-
         uploaded_file = st.file_uploader(
             "Upload Plant Leaf Image",
             type=["jpg", "jpeg", "png"]
         )
-
     else:
-
-        uploaded_file = st.camera_input(
-            "Capture Plant Leaf Image"
-        )
+        uploaded_file = st.camera_input("Capture Plant Leaf Image")
 
     if uploaded_file is not None:
 
-        image = Image.open(uploaded_file).convert("RGB")
-
-        st.divider()
+        try:
+            image = Image.open(uploaded_file).convert("RGB")
+        except Exception as error:
+            st.error(f"Unable to open image: {error}")
+            st.stop()
 
         left, right = st.columns(2)
 
         with left:
             st.subheader("Uploaded Image")
-            st.image(
-                image,
-                use_container_width=True
-            )
+            st.image(image, use_container_width=True)
 
         with right:
             st.subheader("Image Information")
             st.write(f"Width: {image.width} pixels")
             st.write(f"Height: {image.height} pixels")
             st.write("Format: RGB")
-
-        st.divider()
 
         if st.button(
             "🔍 Analyse Plant Image",
@@ -967,70 +752,58 @@ elif page == "Disease Detection":
 
             with st.spinner("Analysing plant image..."):
 
-                resized_image = image.resize((160, 160))
+                resized = image.resize((160, 160))
 
                 image_array = np.array(
-                    resized_image,
-                    dtype=np.float32
+                    resized, dtype=np.float32
                 )
 
                 image_array = np.expand_dims(
-                    image_array,
-                    axis=0
+                    image_array, axis=0
                 )
 
                 predictions = model.predict(
-                    image_array,
-                    verbose=0
+                    image_array, verbose=0
                 )[0]
 
                 if len(predictions) != len(CLASS_NAMES):
                     st.error(
-                        "Model output does not match the 38 class names."
+                        "Model output does not match 38 class names."
                     )
                     st.stop()
 
                 class_index = int(np.argmax(predictions))
-
-                confidence = float(
-                    predictions[class_index] * 100
-                )
+                confidence = float(predictions[class_index] * 100)
 
                 disease = CLASS_NAMES[class_index]
                 plant = get_plant_name(disease)
 
                 symptoms, treatment = get_advice(disease)
 
-                gradcam_image = generate_gradcam(
-                    model,
-                    image_array,
-                    class_index
+                gradcam = generate_gradcam(
+                    model, image_array, class_index
                 )
 
-                (
-                    severity_percent,
-                    severity_label,
-                    severity_visual
-                ) = estimate_disease_severity(
-                    image,
-                    disease
+                severity, severity_label, severity_visual = (
+                    estimate_disease_severity(image, disease)
                 )
 
-                save_prediction(
-                    plant,
-                    disease,
-                    confidence
-                )
+                try:
+                    save_prediction(
+                        plant, disease, confidence
+                    )
+                except Exception as error:
+                    st.error(f"Could not save prediction: {error}")
 
                 st.session_state["last_result"] = {
                     "image": image,
-                    "gradcam": gradcam_image,
+                    "gradcam": gradcam,
                     "plant": plant,
                     "disease": disease,
                     "confidence": confidence,
                     "symptoms": symptoms,
                     "treatment": treatment,
-                    "severity_percent": severity_percent,
+                    "severity_percent": severity,
                     "severity_label": severity_label,
                     "severity_visual": severity_visual,
                     "predictions": predictions
@@ -1045,51 +818,36 @@ elif page == "Disease Detection":
 
             r1, r2, r3 = st.columns(3)
 
-            with r1:
-                st.metric("Plant", result["plant"])
-
-            with r2:
-                st.metric(
-                    "Predicted Disease",
-                    format_name(result["disease"])
-                )
-
-            with r3:
-                st.metric(
-                    "Confidence",
-                    f'{result["confidence"]:.2f}%'
-                )
+            r1.metric("Plant", result["plant"])
+            r2.metric(
+                "Predicted Disease",
+                format_name(result["disease"])
+            )
+            r3.metric(
+                "Confidence",
+                f'{result["confidence"]:.2f}%'
+            )
 
             st.progress(
-                min(
-                    max(result["confidence"] / 100, 0),
-                    1
-                )
+                min(max(result["confidence"] / 100, 0), 1)
             )
 
             st.divider()
             st.subheader("🧠 Grad-CAM Visualization")
 
-            st.caption(
-                "The heatmap highlights image regions that influenced "
-                "the model's prediction. It does not measure infected area."
-            )
-
             g1, g2 = st.columns(2)
 
-            with g1:
-                st.image(
-                    result["image"],
-                    caption="Original Image",
-                    use_container_width=True
-                )
+            g1.image(
+                result["image"],
+                caption="Original Image",
+                use_container_width=True
+            )
 
-            with g2:
-                st.image(
-                    result["gradcam"],
-                    caption="Grad-CAM Heatmap",
-                    use_container_width=True
-                )
+            g2.image(
+                result["gradcam"],
+                caption="Grad-CAM Heatmap",
+                use_container_width=True
+            )
 
             st.divider()
             st.subheader("📋 Disease Information")
@@ -1103,53 +861,39 @@ elif page == "Disease Detection":
             st.divider()
             st.subheader("📊 Experimental Disease Severity")
 
-            st.caption(
-                "Colour-based visual estimate. This is not a trained "
-                "lesion segmentation measurement."
-            )
-
             if result["severity_percent"] is not None:
 
                 s1, s2 = st.columns(2)
 
-                with s1:
-                    st.metric(
-                        "Estimated Discoloured Area",
-                        f'{result["severity_percent"]:.2f}%'
-                    )
+                s1.metric(
+                    "Estimated Discoloured Area",
+                    f'{result["severity_percent"]:.2f}%'
+                )
 
-                with s2:
-                    st.metric(
-                        "Estimated Severity",
-                        result["severity_label"]
-                    )
+                s2.metric(
+                    "Estimated Severity",
+                    result["severity_label"]
+                )
 
                 st.progress(
                     min(
-                        max(
-                            result["severity_percent"] / 100,
-                            0
-                        ),
+                        max(result["severity_percent"] / 100, 0),
                         1
                     )
                 )
 
                 st.image(
                     result["severity_visual"],
-                    caption="Red areas indicate estimated discolouration",
+                    caption="Estimated discoloured areas",
                     use_container_width=True
                 )
 
             else:
-                st.warning(
-                    "Leaf area could not be identified reliably. "
-                    "Severity estimate is unavailable."
-                )
+                st.warning("Severity estimate unavailable.")
 
             st.info(
-                "This experimental estimate may include natural leaf "
-                "colour variations, shadows and lighting effects. "
-                "It should not be treated as a validated disease measurement."
+                "The colour-based severity estimate is experimental "
+                "and is not a validated measurement of infected area."
             )
 
             st.divider()
@@ -1159,42 +903,41 @@ elif page == "Disease Detection":
                 result["predictions"]
             )[-3:][::-1]
 
-            for rank, idx in enumerate(top_indices, start=1):
-
+            for rank, index in enumerate(top_indices, start=1):
                 st.write(
-                    f"**{rank}. {format_name(CLASS_NAMES[idx])}**"
+                    f"**{rank}. {format_name(CLASS_NAMES[index])}**"
                 )
-
-                st.progress(
-                    float(result["predictions"][idx])
-                )
-
+                st.progress(float(result["predictions"][index]))
                 st.caption(
-                    f'Confidence: {result["predictions"][idx] * 100:.2f}%'
+                    f'Confidence: {result["predictions"][index] * 100:.2f}%'
                 )
 
             st.divider()
             st.subheader("📄 Download Plant Health Report")
 
-            pdf_data = create_pdf_report(
-                result["image"],
-                result["gradcam"],
-                result["plant"],
-                result["disease"],
-                result["confidence"],
-                result["symptoms"],
-                result["treatment"],
-                result["severity_percent"],
-                result["severity_label"]
-            )
+            try:
+                pdf_data = create_pdf_report(
+                    result["image"],
+                    result["gradcam"],
+                    result["plant"],
+                    result["disease"],
+                    result["confidence"],
+                    result["symptoms"],
+                    result["treatment"],
+                    result["severity_percent"],
+                    result["severity_label"]
+                )
 
-            st.download_button(
-                label="Download PDF Report",
-                data=pdf_data,
-                file_name="AgriVision_Plant_Health_Report.pdf",
-                mime="application/pdf",
-                use_container_width=True
-            )
+                st.download_button(
+                    "Download PDF Report",
+                    data=pdf_data,
+                    file_name="AgriVision_Plant_Health_Report.pdf",
+                    mime="application/pdf",
+                    use_container_width=True
+                )
+
+            except Exception as error:
+                st.error(f"PDF generation error: {error}")
 
 
 # =====================================================
@@ -1205,29 +948,24 @@ elif page == "Model Analytics":
 
     st.title("📊 Model Analytics")
 
-    df = get_history()
+    try:
+        df = prepare_history()
+    except Exception as error:
+        st.error(f"Database reading error: {error}")
+        st.stop()
 
     if df.empty:
-
         st.info(
             "No prediction history available yet. "
-            "Analyse a plant image to generate analytics."
+            "Analyse a plant image first."
         )
 
     else:
 
-        df["confidence"] = pd.to_numeric(
-            df["confidence"],
-            errors="coerce"
-        )
-
-        df = df.dropna(
-            subset=["confidence"]
-        )
+        df = df.dropna(subset=["confidence"])
 
         if df.empty:
-
-            st.warning("No valid prediction records found.")
+            st.warning("No valid confidence records found.")
 
         else:
 
@@ -1235,46 +973,33 @@ elif page == "Model Analytics":
 
             k1, k2, k3, k4 = st.columns(4)
 
-            with k1:
-                st.metric("Total Predictions", len(df))
+            k1.metric("Total Predictions", len(df))
 
-            with k2:
-                st.metric(
-                    "Average Confidence",
-                    f'{df["confidence"].mean():.2f}%'
-                )
+            k2.metric(
+                "Average Confidence",
+                f'{df["confidence"].mean():.2f}%'
+            )
 
-            with k3:
-                st.metric(
-                    "Highest Confidence",
-                    f'{df["confidence"].max():.2f}%'
-                )
+            k3.metric(
+                "Highest Confidence",
+                f'{df["confidence"].max():.2f}%'
+            )
 
-            with k4:
-                st.metric(
-                    "Unique Plants",
-                    df["plant"].nunique()
-                )
+            k4.metric(
+                "Unique Plants",
+                df["plant"].nunique()
+            )
 
             st.divider()
 
-            # CHART 1: PREDICTIONS BY PLANT
+            # CHART 1
 
             st.subheader("🌿 Predictions by Plant")
 
-            plant_counts = (
-                df["plant"]
-                .value_counts()
-                .sort_values()
-            )
+            counts = df["plant"].value_counts().sort_values()
 
             fig, ax = plt.subplots(figsize=(10, 5))
-
-            ax.barh(
-                plant_counts.index,
-                plant_counts.values
-            )
-
+            ax.barh(counts.index, counts.values)
             ax.set_xlabel("Number of Predictions")
             ax.set_ylabel("Plant")
             ax.set_title("Predictions by Plant")
@@ -1284,135 +1009,104 @@ elif page == "Model Analytics":
 
             st.divider()
 
-            # CHART 2: AVERAGE CONFIDENCE
+            # CHART 2
 
             st.subheader("🎯 Average Confidence by Plant")
 
-            confidence_by_plant = (
+            confidence_data = (
                 df.groupby("plant")["confidence"]
                 .mean()
                 .sort_values()
             )
 
             fig, ax = plt.subplots(figsize=(10, 5))
-
             ax.barh(
-                confidence_by_plant.index,
-                confidence_by_plant.values
+                confidence_data.index,
+                confidence_data.values
             )
-
-            ax.set_xlabel("Average Confidence (%)")
-            ax.set_ylabel("Plant")
-            ax.set_title("Average Model Confidence by Plant")
             ax.set_xlim(0, 100)
+            ax.set_xlabel("Average Confidence (%)")
+            ax.set_title("Average Confidence by Plant")
             ax.grid(axis="x", alpha=0.25)
 
             display_chart(fig)
 
             st.divider()
 
-            # CHART 3: DAILY PREDICTIONS
+            # CHART 3
 
             st.subheader("📈 Daily Number of Plant Disease Predictions")
 
-            activity_df = df.copy()
+            activity = df.dropna(subset=["timestamp"]).copy()
 
-            activity_df["timestamp"] = pd.to_datetime(
-                activity_df["timestamp"],
-                errors="coerce"
-            )
-
-            activity_df = activity_df.dropna(
-                subset=["timestamp"]
-            )
-
-            if activity_df.empty:
-
-                st.warning(
-                    "No valid date information found in prediction history."
-                )
+            if activity.empty:
+                st.warning("No valid date information found.")
 
             else:
 
-                activity_df["Date"] = (
-                    activity_df["timestamp"].dt.date
+                activity["Date"] = activity["timestamp"].dt.strftime(
+                    "%Y-%m-%d"
                 )
 
-                daily_predictions = (
-                    activity_df.groupby("Date")
+                daily = (
+                    activity.groupby("Date")
                     .size()
                     .reset_index(name="Predictions")
                     .sort_values("Date")
                 )
 
-                daily_predictions["Date"] = (
-                    pd.to_datetime(daily_predictions["Date"])
-                )
-
                 fig, ax = plt.subplots(figsize=(10, 5))
 
                 ax.bar(
-                    daily_predictions["Date"],
-                    daily_predictions["Predictions"],
-                    width=0.7
+                    daily["Date"],
+                    daily["Predictions"]
                 )
 
                 ax.set_xlabel("Date")
                 ax.set_ylabel("Number of Predictions")
                 ax.set_title("Daily Plant Disease Predictions")
+                ax.tick_params(axis="x", rotation=45)
                 ax.grid(axis="y", alpha=0.25)
-
-                fig.autofmt_xdate()
 
                 display_chart(fig)
 
-                daily_table = daily_predictions.copy()
-
-                daily_table["Date"] = (
-                    daily_table["Date"].dt.strftime("%d %b %Y")
-                )
-
-                st.table(daily_table)
+                st.subheader("Daily Prediction Records")
+                st.table(daily)
 
             st.divider()
 
-            # CHART 4: DISEASE DISTRIBUTION
+            # CHART 4
 
             st.subheader("🔍 Disease Distribution")
 
             disease_counts = (
-                df["disease"]
-                .value_counts()
-                .sort_values()
+                df["disease"].value_counts().sort_values()
             )
 
             fig, ax = plt.subplots(figsize=(10, 7))
 
             ax.barh(
-                disease_counts.index.map(format_name),
+                [format_name(x) for x in disease_counts.index],
                 disease_counts.values
             )
 
             ax.set_xlabel("Number of Predictions")
-            ax.set_ylabel("Disease")
             ax.set_title("Disease Distribution")
             ax.grid(axis="x", alpha=0.25)
 
             display_chart(fig)
 
             st.divider()
-
-            # RECENT PREDICTIONS
-
             st.subheader("Recent Predictions")
 
-            recent_df = df.head(10).copy()
+            recent = df.head(10).copy()
+            recent["disease"] = recent["disease"].apply(format_name)
 
-            recent_df["disease"] = (
-                recent_df["disease"].apply(format_name)
+            recent["timestamp"] = recent["timestamp"].dt.strftime(
+                "%d-%m-%Y %H:%M:%S"
             )
 
-            st.table(recent_df)
+            st.table(recent)
 
             st.caption(
                 "These charts describe prediction history and model "
@@ -1429,68 +1123,94 @@ elif page == "Prediction History":
 
     st.title("📚 Prediction History")
 
-    df = get_history()
+    try:
+        df = prepare_history()
+    except Exception as error:
+        st.error(f"Prediction history database error: {error}")
+        st.stop()
 
     if df.empty:
 
-        st.info("No prediction history found.")
+        st.warning("No prediction records found in the database.")
 
     else:
 
-        h1, h2, h3 = st.columns(3)
+        df = df.dropna(subset=["confidence"])
 
-        with h1:
-            st.metric("Total Records", len(df))
+        if df.empty:
+            st.warning("Records exist, but confidence values are invalid.")
 
-        with h2:
-            st.metric(
+        else:
+
+            h1, h2, h3 = st.columns(3)
+
+            h1.metric("Total Records", len(df))
+
+            h2.metric(
                 "Average Confidence",
                 f'{df["confidence"].mean():.2f}%'
             )
 
-        with h3:
-            st.metric(
+            h3.metric(
                 "Plants Analysed",
                 df["plant"].nunique()
             )
 
-        st.divider()
+            st.divider()
 
-        display_df = df.copy()
+            st.subheader("All Prediction Records")
 
-        display_df["disease"] = (
-            display_df["disease"].apply(format_name)
-        )
+            display_df = df.copy()
 
-        # STATIC TABLE INSTEAD OF DATAFRAME
-        st.subheader("All Prediction Records")
-        st.table(display_df)
+            display_df["timestamp"] = (
+                display_df["timestamp"].dt.strftime(
+                    "%d-%m-%Y %H:%M:%S"
+                )
+            )
 
-        csv_data = df.to_csv(
-            index=False
-        ).encode("utf-8")
+            display_df["disease"] = (
+                display_df["disease"].apply(format_name)
+            )
 
-        st.download_button(
-            label="📥 Export History as CSV",
-            data=csv_data,
-            file_name="AgriVision_Prediction_History.csv",
-            mime="text/csv"
-        )
+            display_df["confidence"] = (
+                display_df["confidence"].map(
+                    lambda x: f"{x:.2f}%"
+                )
+            )
 
-        st.divider()
+            # Use Streamlit's native table renderer
+            st.dataframe(
+                display_df,
+                use_container_width=True,
+                hide_index=True,
+                height=450
+            )
 
-        st.subheader("Clear Prediction History")
+            st.download_button(
+                "📥 Export History as CSV",
+                data=df.to_csv(index=False).encode("utf-8"),
+                file_name="AgriVision_Prediction_History.csv",
+                mime="text/csv"
+            )
 
-        st.warning(
-            "This will permanently delete all saved prediction records."
-        )
+            st.divider()
+            st.subheader("Clear Prediction History")
 
-        if st.button("🗑️ Clear All History"):
+            st.warning(
+                "This will permanently delete all saved prediction records."
+            )
 
-            clear_database()
+            confirm = st.checkbox(
+                "I understand that all history records will be deleted."
+            )
 
-            st.success("Prediction history cleared.")
-            st.rerun()
+            if st.button(
+                "🗑️ Clear All History",
+                disabled=not confirm
+            ):
+                clear_database()
+                st.success("Prediction history cleared.")
+                st.rerun()
 
 
 # =====================================================
@@ -1502,12 +1222,11 @@ elif page == "About Project":
     st.title("ℹ️ About AgriVision AI")
 
     st.write(
-        "AgriVision AI is a plant disease detection project "
+        "AgriVision AI is a plant disease detection application "
         "built using Deep Learning and Streamlit."
     )
 
     st.divider()
-
     st.subheader("Technology Stack")
 
     technologies = {
@@ -1515,21 +1234,18 @@ elif page == "About Project":
         "TensorFlow / Keras": "Deep learning model",
         "MobileNetV2": "CNN architecture",
         "Streamlit": "Web application interface",
-        "OpenCV": "Image processing and visualization",
+        "OpenCV": "Image processing",
         "NumPy": "Numerical operations",
         "Pandas": "Data analysis",
-        "SQLite": "Permanent prediction history",
+        "SQLite": "Prediction history",
         "ReportLab": "PDF report generation",
         "Matplotlib": "Analytics charts"
     }
 
     for technology, description in technologies.items():
-        st.write(
-            f"**{technology}:** {description}"
-        )
+        st.write(f"**{technology}:** {description}")
 
     st.divider()
-
     st.subheader("Project Workflow")
 
     st.markdown("""
@@ -1537,37 +1253,30 @@ elif page == "About Project":
     2. Image is resized to 160 × 160 pixels.
     3. MobileNetV2-based model processes the image.
     4. Model predicts one of the supported 38 categories.
-    5. Grad-CAM generates a model explanation heatmap.
-    6. Experimental colour-based severity estimation is calculated.
+    5. Grad-CAM generates an explanation heatmap.
+    6. Experimental colour-based severity estimate is calculated.
     7. Prediction is saved in SQLite.
     8. User can download a PDF health report.
     """)
 
     st.divider()
-
     st.subheader("Important Limitations")
 
     st.write(
-        "- The current model supports only its 38 trained PlantVillage categories."
+        "- The model supports only its 38 trained PlantVillage categories."
     )
-
     st.write(
-        "- It may give an incorrect prediction for plant species or diseases "
-        "outside its training categories."
+        "- It may give incorrect predictions for unsupported plants or diseases."
     )
-
     st.write(
-        "- Grad-CAM is an explanation visualization, not an infected-area detector."
+        "- Grad-CAM is an explanation visualization, not lesion segmentation."
     )
-
     st.write(
-        "- Severity estimation is experimental and has not been validated "
-        "as an agricultural measurement."
+        "- Severity estimation is experimental and not scientifically validated."
     )
 
     st.info(
-        "For reliable diagnosis and treatment decisions, consult an "
-        "agricultural expert."
+        "Consult an agricultural expert for reliable diagnosis and treatment."
     )
 
 
@@ -1577,19 +1286,16 @@ elif page == "About Project":
 
 st.divider()
 
-st.markdown(
-    """
-    <div style="
-        text-align:center;
-        color:#52665a;
-        padding:15px;
-        background-color:#e7f2e8;
-        border-radius:10px;
-    ">
-        🌿 <b>AgriVision AI</b><br>
-        AI-powered Plant Disease Detection System<br>
-        Built with Python, TensorFlow and Streamlit
-    </div>
-    """,
-    unsafe_allow_html=True
-)
+st.markdown("""
+<div style="
+    text-align:center;
+    color:#52665a;
+    padding:15px;
+    background-color:#e7f2e8;
+    border-radius:10px;
+">
+    🌿 <b>AgriVision AI</b><br>
+    AI-powered Plant Disease Detection System<br>
+    Built with Python, TensorFlow and Streamlit
+</div>
+""", unsafe_allow_html=True)
