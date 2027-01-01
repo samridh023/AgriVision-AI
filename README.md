@@ -127,3 +127,6 @@ GitHub: @samridh023
 
 ### Model Analytics
 ![Analytics](screenshots/analytics.jpeg)
+![Analytics](screenshots/analytics2.jpeg)
+![Analytics](screenshots/analytics3.jpeg)
+![Analytics](screenshots/analytics4.jpeg)
