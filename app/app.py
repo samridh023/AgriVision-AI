@@ -5,7 +5,7 @@ import pandas as pd
 import cv2
 import sqlite3
 import io
-import altair as alt
+import matplotlib.pyplot as plt
 
 from PIL import Image
 from datetime import datetime
@@ -196,6 +196,7 @@ hr {
 # =====================================================
 
 def init_database():
+
     conn = sqlite3.connect(DB_PATH)
 
     conn.execute("""
@@ -213,6 +214,7 @@ def init_database():
 
 
 def save_prediction(plant, disease, confidence):
+
     conn = sqlite3.connect(DB_PATH)
 
     conn.execute("""
@@ -231,6 +233,7 @@ def save_prediction(plant, disease, confidence):
 
 
 def get_history():
+
     conn = sqlite3.connect(DB_PATH)
 
     df = pd.read_sql_query(
@@ -239,12 +242,16 @@ def get_history():
     )
 
     conn.close()
+
     return df
 
 
 def clear_database():
+
     conn = sqlite3.connect(DB_PATH)
+
     conn.execute("DELETE FROM predictions")
+
     conn.commit()
     conn.close()
 
@@ -258,6 +265,7 @@ init_database()
 
 @st.cache_resource
 def load_model():
+
     return tf.keras.models.load_model(
         MODEL_PATH,
         compile=False
@@ -265,10 +273,15 @@ def load_model():
 
 
 try:
+
     model = load_model()
     model_loaded = True
+
 except Exception as e:
+
     model_loaded = False
+    model = None
+
     st.error(f"Model loading error: {e}")
 
 
@@ -277,6 +290,7 @@ except Exception as e:
 # =====================================================
 
 def format_name(name):
+
     return (
         name.replace("___", " - ")
         .replace("_", " ")
@@ -285,12 +299,14 @@ def format_name(name):
 
 
 def get_plant_name(disease):
+
     return disease.split("___")[0].replace("_", " ")
 
 
 def get_advice(disease):
 
     if "healthy" in disease.lower():
+
         return (
             "No disease detected by the model.",
             "Continue regular watering, proper sunlight, "
@@ -298,51 +314,62 @@ def get_advice(disease):
         )
 
     advice = {
+
         "Apple": (
             "Leaf spots, discolouration or fungal symptoms.",
             "Remove severely affected leaves. Avoid overhead watering "
             "and maintain good air circulation."
         ),
+
         "Tomato": (
             "Possible fungal, bacterial or viral symptoms.",
             "Remove affected leaves where appropriate. Avoid wetting "
             "foliage and monitor nearby plants."
         ),
+
         "Potato": (
             "Possible early blight or late blight symptoms.",
             "Remove affected plant material and avoid excessive leaf "
             "moisture. Seek local agricultural guidance."
         ),
+
         "Grape": (
             "Possible fungal disease symptoms.",
             "Remove affected leaves and improve airflow around the plant."
         ),
+
         "Corn (maize)": (
             "Possible leaf spot or rust symptoms.",
             "Monitor disease spread and remove heavily affected plant "
             "material where appropriate."
         ),
+
         "Peach": (
             "Possible bacterial leaf spot symptoms.",
             "Avoid overhead irrigation and remove severely affected "
             "plant material."
         ),
+
         "Pepper": (
             "Possible bacterial leaf spot symptoms.",
             "Maintain clean growing conditions and avoid wet foliage."
         ),
+
         "Cherry (including sour)": (
             "Possible powdery mildew symptoms.",
             "Improve airflow and remove severely affected plant material."
         ),
+
         "Strawberry": (
             "Possible leaf scorch or fungal symptoms.",
             "Remove affected leaves and avoid prolonged leaf wetness."
         ),
+
         "Squash": (
             "Possible powdery mildew symptoms.",
             "Improve airflow and monitor the spread of white powdery patches."
         ),
+
         "Orange": (
             "Possible citrus greening symptoms.",
             "Contact a local agricultural expert for confirmation and advice."
@@ -352,6 +379,7 @@ def get_advice(disease):
     plant = get_plant_name(disease)
 
     for key, value in advice.items():
+
         if key.lower() in plant.lower():
             return value
 
@@ -369,6 +397,7 @@ def get_advice(disease):
 def generate_gradcam(model, image_array, class_index):
 
     try:
+
         backbone = model.get_layer("mobilenetv2_1.00_160")
 
         grad_model = tf.keras.Model(
@@ -399,6 +428,9 @@ def generate_gradcam(model, image_array, class_index):
 
         grads = tape.gradient(loss, features)
 
+        if grads is None:
+            raise ValueError("Gradients could not be calculated.")
+
         pooled_grads = tf.reduce_mean(
             grads,
             axis=(0, 1, 2)
@@ -420,7 +452,12 @@ def generate_gradcam(model, image_array, class_index):
         )
 
         heatmap = heatmap.numpy()
-        heatmap = cv2.resize(heatmap, (160, 160))
+
+        heatmap = cv2.resize(
+            heatmap,
+            (160, 160)
+        )
+
         heatmap = np.uint8(255 * heatmap)
 
         heatmap_color = cv2.applyColorMap(
@@ -438,10 +475,15 @@ def generate_gradcam(model, image_array, class_index):
             0
         )
 
-        return overlay
+        return cv2.cvtColor(
+            overlay,
+            cv2.COLOR_BGR2RGB
+        )
 
     except Exception as e:
+
         st.warning(f"Grad-CAM could not be generated: {e}")
+
         return np.uint8(image_array[0])
 
 
@@ -451,9 +493,12 @@ def generate_gradcam(model, image_array, class_index):
 
 def estimate_disease_severity(pil_image, predicted_disease):
 
-    image_rgb = np.array(pil_image.convert("RGB"))
+    image_rgb = np.array(
+        pil_image.convert("RGB")
+    )
 
     if "healthy" in predicted_disease.lower():
+
         return 0.0, "No disease predicted", image_rgb
 
     image_bgr = cv2.cvtColor(
@@ -538,9 +583,13 @@ def estimate_disease_severity(pil_image, predicted_disease):
     )
 
     leaf_pixels = cv2.countNonZero(leaf_mask)
-    affected_pixels = cv2.countNonZero(discoloured_mask)
+
+    affected_pixels = cv2.countNonZero(
+        discoloured_mask
+    )
 
     if leaf_pixels < 100:
+
         return None, "Unable to estimate", image_rgb
 
     severity_percent = (
@@ -554,10 +603,13 @@ def estimate_disease_severity(pil_image, predicted_disease):
 
     if severity_percent < 10:
         severity_label = "Low"
+
     elif severity_percent < 30:
         severity_label = "Moderate"
+
     elif severity_percent < 60:
         severity_label = "High"
+
     else:
         severity_label = "Severe"
 
@@ -573,7 +625,11 @@ def estimate_disease_severity(pil_image, predicted_disease):
         + 0.5 * red_overlay[mask_bool]
     ).astype(np.uint8)
 
-    return severity_percent, severity_label, severity_visual
+    return (
+        severity_percent,
+        severity_label,
+        severity_visual
+    )
 
 
 # =====================================================
@@ -600,6 +656,7 @@ def create_pdf_report(
     )
 
     styles = getSampleStyleSheet()
+
     story = []
 
     title_style = ParagraphStyle(
@@ -627,7 +684,10 @@ def create_pdf_report(
     story.append(Spacer(1, 20))
 
     story.append(
-        Paragraph("Prediction Summary", styles["Heading2"])
+        Paragraph(
+            "Prediction Summary",
+            styles["Heading2"]
+        )
     )
 
     details = [
@@ -661,7 +721,10 @@ def create_pdf_report(
     story.append(Spacer(1, 20))
 
     story.append(
-        Paragraph("Observed Symptoms", styles["Heading2"])
+        Paragraph(
+            "Observed Symptoms",
+            styles["Heading2"]
+        )
     )
 
     story.append(
@@ -671,7 +734,10 @@ def create_pdf_report(
     story.append(Spacer(1, 12))
 
     story.append(
-        Paragraph("Suggested Care", styles["Heading2"])
+        Paragraph(
+            "Suggested Care",
+            styles["Heading2"]
+        )
     )
 
     story.append(
@@ -690,7 +756,10 @@ def create_pdf_report(
     original_buffer.seek(0)
 
     story.append(
-        Paragraph("Uploaded Plant Image", styles["Heading2"])
+        Paragraph(
+            "Uploaded Plant Image",
+            styles["Heading2"]
+        )
     )
 
     story.append(
@@ -713,7 +782,10 @@ def create_pdf_report(
     gradcam_buffer.seek(0)
 
     story.append(
-        Paragraph("Grad-CAM Visualization", styles["Heading2"])
+        Paragraph(
+            "Grad-CAM Visualization",
+            styles["Heading2"]
+        )
     )
 
     story.append(
@@ -738,9 +810,26 @@ def create_pdf_report(
     )
 
     document.build(story)
+
     buffer.seek(0)
 
     return buffer.getvalue()
+
+
+# =====================================================
+# MATPLOTLIB CHART HELPER
+# =====================================================
+
+def display_chart(fig):
+
+    fig.tight_layout()
+
+    st.pyplot(
+        fig,
+        use_container_width=True
+    )
+
+    plt.close(fig)
 
 
 # =====================================================
@@ -748,9 +837,13 @@ def create_pdf_report(
 # =====================================================
 
 if "page_request" in st.session_state:
+
     default_page = st.session_state.pop("page_request")
+
 else:
+
     default_page = "Home"
+
 
 pages = [
     "Home",
@@ -763,8 +856,12 @@ pages = [
 if default_page not in pages:
     default_page = "Home"
 
+
 st.sidebar.title("🌿 AgriVision AI")
-st.sidebar.caption("AI-powered Plant Health Assistant")
+
+st.sidebar.caption(
+    "AI-powered Plant Health Assistant"
+)
 
 page = st.sidebar.radio(
     "Navigation",
@@ -821,7 +918,9 @@ if page == "Home":
             "Start Disease Detection",
             type="primary"
         ):
+
             st.session_state["page_request"] = "Disease Detection"
+
             st.rerun()
 
     with col2:
@@ -849,18 +948,6 @@ if page == "Home":
     with c3:
         st.markdown("### 📄")
         st.write("PDF Health Reports")
-        st.subheader("Chart Rendering Test")
-
-test_df = pd.DataFrame({
-    "Plant": ["Apple", "Tomato", "Potato"],
-    "Predictions": [10, 20, 15]
-})
-
-st.bar_chart(
-    test_df,
-    x="Plant",
-    y="Predictions"
-)
 
 
 # =====================================================
@@ -876,7 +963,11 @@ elif page == "Disease Detection":
     )
 
     if not model_loaded:
-        st.error("Model is not loaded. Please check the model file.")
+
+        st.error(
+            "Model is not loaded. Please check the model file."
+        )
+
         st.stop()
 
     input_method = st.radio(
@@ -907,11 +998,18 @@ elif page == "Disease Detection":
         left, right = st.columns(2)
 
         with left:
+
             st.subheader("Uploaded Image")
-            st.image(image, use_container_width=True)
+
+            st.image(
+                image,
+                use_container_width=True
+            )
 
         with right:
+
             st.subheader("Image Information")
+
             st.write(f"Width: {image.width} pixels")
             st.write(f"Height: {image.height} pixels")
             st.write("Format: RGB")
@@ -943,13 +1041,24 @@ elif page == "Disease Detection":
                     verbose=0
                 )[0]
 
-                class_index = int(np.argmax(predictions))
+                if len(predictions) != len(CLASS_NAMES):
+
+                    st.error(
+                        "Model output does not match the 38 class names."
+                    )
+
+                    st.stop()
+
+                class_index = int(
+                    np.argmax(predictions)
+                )
 
                 confidence = float(
                     predictions[class_index] * 100
                 )
 
                 disease = CLASS_NAMES[class_index]
+
                 plant = get_plant_name(disease)
 
                 symptoms, treatment = get_advice(disease)
@@ -976,6 +1085,7 @@ elif page == "Disease Detection":
                 )
 
                 st.session_state["last_result"] = {
+
                     "image": image,
                     "gradcam": gradcam_image,
                     "plant": plant,
@@ -994,30 +1104,41 @@ elif page == "Disease Detection":
             result = st.session_state["last_result"]
 
             st.divider()
+
             st.subheader("🌱 Prediction Result")
 
             r1, r2, r3 = st.columns(3)
 
             with r1:
-                st.metric("Plant", result["plant"])
+
+                st.metric(
+                    "Plant",
+                    result["plant"]
+                )
 
             with r2:
+
                 st.metric(
                     "Predicted Disease",
                     format_name(result["disease"])
                 )
 
             with r3:
+
                 st.metric(
                     "Confidence",
                     f'{result["confidence"]:.2f}%'
                 )
 
             st.progress(
-                min(max(result["confidence"] / 100, 0), 1)
+                min(
+                    max(result["confidence"] / 100, 0),
+                    1
+                )
             )
 
             st.divider()
+
             st.subheader("🧠 Grad-CAM Visualization")
 
             st.caption(
@@ -1028,6 +1149,7 @@ elif page == "Disease Detection":
             g1, g2 = st.columns(2)
 
             with g1:
+
                 st.image(
                     result["image"],
                     caption="Original Image",
@@ -1035,6 +1157,7 @@ elif page == "Disease Detection":
                 )
 
             with g2:
+
                 st.image(
                     result["gradcam"],
                     caption="Grad-CAM Heatmap",
@@ -1042,15 +1165,19 @@ elif page == "Disease Detection":
                 )
 
             st.divider()
+
             st.subheader("📋 Disease Information")
 
             st.write("**Possible Symptoms:**")
+
             st.write(result["symptoms"])
 
             st.write("**Suggested Care:**")
+
             st.write(result["treatment"])
 
             st.divider()
+
             st.subheader("📊 Experimental Disease Severity")
 
             st.caption(
@@ -1063,12 +1190,14 @@ elif page == "Disease Detection":
                 s1, s2 = st.columns(2)
 
                 with s1:
+
                     st.metric(
                         "Estimated Discoloured Area",
                         f'{result["severity_percent"]:.2f}%'
                     )
 
                 with s2:
+
                     st.metric(
                         "Estimated Severity",
                         result["severity_label"]
@@ -1104,6 +1233,7 @@ elif page == "Disease Detection":
             )
 
             st.divider()
+
             st.subheader("🏆 Top 3 Predictions")
 
             top_indices = np.argsort(
@@ -1125,6 +1255,7 @@ elif page == "Disease Detection":
                 )
 
             st.divider()
+
             st.subheader("📄 Download Plant Health Report")
 
             pdf_data = create_pdf_report(
@@ -1167,264 +1298,237 @@ elif page == "Model Analytics":
 
     else:
 
-        st.subheader("Key Performance Indicators")
-
-        k1, k2, k3, k4 = st.columns(4)
-
-        with k1:
-            st.metric("Total Predictions", len(df))
-
-        with k2:
-            st.metric(
-                "Average Confidence",
-                f'{df["confidence"].mean():.2f}%'
-            )
-
-        with k3:
-            st.metric(
-                "Highest Confidence",
-                f'{df["confidence"].max():.2f}%'
-            )
-
-        with k4:
-            st.metric(
-                "Unique Plants",
-                df["plant"].nunique()
-            )
-
-        st.divider()
-        st.subheader("🌿 Predictions by Plant")
-
-        plant_counts = (
-            df["plant"]
-            .value_counts()
-            .rename_axis("Plant")
-            .reset_index(name="Predictions")
-        )
-
-        plant_chart = alt.Chart(plant_counts).mark_bar(
-            color="#16a34a",
-            cornerRadiusTopLeft=5,
-            cornerRadiusTopRight=5
-        ).encode(
-            x=alt.X(
-                "Plant:N",
-                sort="-y",
-                title="Plant",
-                axis=alt.Axis(labelAngle=-35)
-            ),
-            y=alt.Y(
-                "Predictions:Q",
-                title="Number of Predictions",
-                scale=alt.Scale(zero=True)
-            ),
-            tooltip=["Plant", "Predictions"]
-        ).properties(height=350)
-
-        st.altair_chart(
-            plant_chart,
-            use_container_width=True
-        )
-
-        st.divider()
-        st.subheader("🎯 Average Confidence by Plant")
-
-        confidence_by_plant = (
-            df.groupby("plant", as_index=False)["confidence"]
-            .mean()
-            .rename(columns={
-                "plant": "Plant",
-                "confidence": "Average Confidence"
-            })
-        )
-
-        confidence_chart = alt.Chart(
-            confidence_by_plant
-        ).mark_bar(
-            color="#0d9488",
-            cornerRadiusTopLeft=5,
-            cornerRadiusTopRight=5
-        ).encode(
-            x=alt.X(
-                "Plant:N",
-                sort="-y",
-                title="Plant",
-                axis=alt.Axis(labelAngle=-35)
-            ),
-            y=alt.Y(
-                "Average Confidence:Q",
-                title="Average Confidence (%)",
-                scale=alt.Scale(domain=[0, 100])
-            ),
-            tooltip=[
-                "Plant",
-                alt.Tooltip(
-                    "Average Confidence:Q",
-                    format=".2f"
-                )
-            ]
-        ).properties(height=350)
-
-        st.altair_chart(
-            confidence_chart,
-            use_container_width=True
-        )
-
-        st.divider()
-        st.subheader("📈 Prediction Activity Over Time")
-
-        activity_df = df.copy()
-
-        activity_df["timestamp"] = pd.to_datetime(
-            activity_df["timestamp"],
+        df["confidence"] = pd.to_numeric(
+            df["confidence"],
             errors="coerce"
         )
 
-        activity_df = activity_df.dropna(
-            subset=["timestamp"]
+        df = df.dropna(
+            subset=["confidence"]
         )
 
-        if activity_df.empty:
+        if df.empty:
 
-            st.warning("No valid date information found in prediction history.")
+            st.warning("No valid prediction records found.")
 
         else:
 
-            activity_df["Date"] = (
-                activity_df["timestamp"].dt.floor("D")
+            st.subheader("Key Performance Indicators")
+
+            k1, k2, k3, k4 = st.columns(4)
+
+            with k1:
+
+                st.metric(
+                    "Total Predictions",
+                    len(df)
+                )
+
+            with k2:
+
+                st.metric(
+                    "Average Confidence",
+                    f'{df["confidence"].mean():.2f}%'
+                )
+
+            with k3:
+
+                st.metric(
+                    "Highest Confidence",
+                    f'{df["confidence"].max():.2f}%'
+                )
+
+            with k4:
+
+                st.metric(
+                    "Unique Plants",
+                    df["plant"].nunique()
+                )
+
+            st.divider()
+
+            # CHART 1: PREDICTIONS BY PLANT
+
+            st.subheader("🌿 Predictions by Plant")
+
+            plant_counts = (
+                df["plant"]
+                .value_counts()
+                .sort_values()
             )
 
-            daily_predictions = (
-                activity_df.groupby("Date")
-                .size()
-                .reset_index(name="Predictions")
-                .sort_values("Date")
+            fig, ax = plt.subplots(figsize=(10, 5))
+
+            ax.barh(
+                plant_counts.index,
+                plant_counts.values
             )
 
-            all_dates = pd.date_range(
-                start=daily_predictions["Date"].min(),
-                end=daily_predictions["Date"].max(),
-                freq="D"
+            ax.set_xlabel("Number of Predictions")
+            ax.set_ylabel("Plant")
+            ax.set_title("Predictions by Plant")
+            ax.grid(axis="x", alpha=0.25)
+
+            display_chart(fig)
+
+            st.divider()
+
+            # CHART 2: AVERAGE CONFIDENCE
+
+            st.subheader("🎯 Average Confidence by Plant")
+
+            confidence_by_plant = (
+                df.groupby("plant")["confidence"]
+                .mean()
+                .sort_values()
             )
 
-            daily_predictions = (
-                daily_predictions
-                .set_index("Date")
-                .reindex(all_dates, fill_value=0)
-                .rename_axis("Date")
-                .reset_index()
+            fig, ax = plt.subplots(figsize=(10, 5))
+
+            ax.barh(
+                confidence_by_plant.index,
+                confidence_by_plant.values
             )
 
-            daily_predictions["Predictions"] = (
-                daily_predictions["Predictions"].astype(int)
+            ax.set_xlabel("Average Confidence (%)")
+            ax.set_ylabel("Plant")
+            ax.set_title("Average Model Confidence by Plant")
+            ax.set_xlim(0, 100)
+            ax.grid(axis="x", alpha=0.25)
+
+            display_chart(fig)
+
+            st.divider()
+
+            # CHART 3: DAILY ACTIVITY
+
+            st.subheader("📈 Prediction Activity Over Time")
+
+            activity_df = df.copy()
+
+            activity_df["timestamp"] = pd.to_datetime(
+                activity_df["timestamp"],
+                errors="coerce"
             )
 
-            activity_chart = alt.Chart(
-                daily_predictions
-            ).mark_line(
-                point=alt.OverlayMarkDef(
-                    filled=True,
-                    size=90,
-                    color="#16a34a"
-                ),
-                color="#16a34a",
-                strokeWidth=3
-            ).encode(
-                x=alt.X(
-                    "Date:T",
-                    title="Date",
-                    axis=alt.Axis(format="%d %b", labelAngle=0)
-                ),
-                y=alt.Y(
-                    "Predictions:Q",
-                    title="Number of Predictions",
-                    scale=alt.Scale(zero=True)
-                ),
-                tooltip=[
-                    alt.Tooltip(
-                        "Date:T",
-                        title="Date",
-                        format="%d %B %Y"
-                    ),
-                    alt.Tooltip(
-                        "Predictions:Q",
-                        title="Predictions"
-                    )
-                ]
-            ).properties(
-                height=350
-            ).interactive()
-
-            st.altair_chart(
-                activity_chart,
-                use_container_width=True
+            activity_df = activity_df.dropna(
+                subset=["timestamp"]
             )
 
-            st.caption(
-                "Daily number of plant disease predictions. "
-                "Hover over a point to view its date and count."
+            if activity_df.empty:
+
+                st.warning(
+                    "No valid date information found in prediction history."
+                )
+
+            else:
+
+                activity_df["Date"] = (
+                    activity_df["timestamp"].dt.floor("D")
+                )
+
+                daily_predictions = (
+                    activity_df.groupby("Date")
+                    .size()
+                    .reset_index(name="Predictions")
+                    .sort_values("Date")
+                )
+
+                all_dates = pd.date_range(
+                    start=daily_predictions["Date"].min(),
+                    end=daily_predictions["Date"].max(),
+                    freq="D"
+                )
+
+                daily_predictions = (
+                    daily_predictions
+                    .set_index("Date")
+                    .reindex(all_dates, fill_value=0)
+                    .rename_axis("Date")
+                    .reset_index()
+                )
+
+                daily_predictions["Predictions"] = (
+                    daily_predictions["Predictions"].astype(int)
+                )
+
+                fig, ax = plt.subplots(figsize=(10, 5))
+
+                ax.plot(
+                    daily_predictions["Date"],
+                    daily_predictions["Predictions"],
+                    marker="o",
+                    linewidth=2
+                )
+
+                ax.set_xlabel("Date")
+                ax.set_ylabel("Number of Predictions")
+                ax.set_title("Daily Prediction Activity")
+                ax.grid(alpha=0.25)
+
+                fig.autofmt_xdate()
+
+                display_chart(fig)
+
+                st.caption(
+                    "Daily number of plant disease predictions."
+                )
+
+                st.dataframe(
+                    daily_predictions,
+                    use_container_width=True,
+                    hide_index=True
+                )
+
+            st.divider()
+
+            # CHART 4: DISEASE DISTRIBUTION
+
+            st.subheader("🔍 Disease Distribution")
+
+            disease_counts = (
+                df["disease"]
+                .value_counts()
+                .sort_values()
+            )
+
+            fig, ax = plt.subplots(figsize=(10, 7))
+
+            ax.barh(
+                disease_counts.index.map(format_name),
+                disease_counts.values
+            )
+
+            ax.set_xlabel("Number of Predictions")
+            ax.set_ylabel("Disease")
+            ax.set_title("Disease Distribution")
+            ax.grid(axis="x", alpha=0.25)
+
+            display_chart(fig)
+
+            st.divider()
+
+            # RECENT PREDICTIONS
+
+            st.subheader("Recent Predictions")
+
+            recent_df = df.head(10).copy()
+
+            recent_df["disease"] = (
+                recent_df["disease"].apply(format_name)
             )
 
             st.dataframe(
-                daily_predictions,
+                recent_df,
                 use_container_width=True,
                 hide_index=True
             )
 
-        st.divider()
-        st.subheader("🔍 Disease Distribution")
-
-        disease_counts = (
-            df["disease"]
-            .value_counts()
-            .rename_axis("Disease")
-            .reset_index(name="Predictions")
-        )
-
-        disease_chart = alt.Chart(
-            disease_counts
-        ).mark_bar(
-            color="#65a30d",
-            cornerRadiusTopLeft=5,
-            cornerRadiusTopRight=5
-        ).encode(
-            x=alt.X(
-                "Predictions:Q",
-                title="Number of Predictions"
-            ),
-            y=alt.Y(
-                "Disease:N",
-                sort="-x",
-                title="Disease"
-            ),
-            tooltip=["Disease", "Predictions"]
-        ).properties(height=400)
-
-        st.altair_chart(
-            disease_chart,
-            use_container_width=True
-        )
-
-        st.divider()
-        st.subheader("Recent Predictions")
-
-        recent_df = df.head(10).copy()
-
-        recent_df["disease"] = recent_df["disease"].apply(
-            format_name
-        )
-
-        st.dataframe(
-            recent_df,
-            use_container_width=True,
-            hide_index=True
-        )
-
-        st.caption(
-            "These charts describe prediction history and model "
-            "confidence. They do not represent independently measured "
-            "model accuracy."
-        )
+            st.caption(
+                "These charts describe prediction history and model "
+                "confidence. They do not represent independently measured "
+                "model accuracy."
+            )
 
 
 # =====================================================
@@ -1446,15 +1550,21 @@ elif page == "Prediction History":
         h1, h2, h3 = st.columns(3)
 
         with h1:
-            st.metric("Total Records", len(df))
+
+            st.metric(
+                "Total Records",
+                len(df)
+            )
 
         with h2:
+
             st.metric(
                 "Average Confidence",
                 f'{df["confidence"].mean():.2f}%'
             )
 
         with h3:
+
             st.metric(
                 "Plants Analysed",
                 df["plant"].nunique()
@@ -1464,8 +1574,8 @@ elif page == "Prediction History":
 
         display_df = df.copy()
 
-        display_df["disease"] = display_df["disease"].apply(
-            format_name
+        display_df["disease"] = (
+            display_df["disease"].apply(format_name)
         )
 
         st.dataframe(
@@ -1474,7 +1584,9 @@ elif page == "Prediction History":
             hide_index=True
         )
 
-        csv_data = df.to_csv(index=False).encode("utf-8")
+        csv_data = df.to_csv(
+            index=False
+        ).encode("utf-8")
 
         st.download_button(
             label="📥 Export History as CSV",
@@ -1484,6 +1596,7 @@ elif page == "Prediction History":
         )
 
         st.divider()
+
         st.subheader("Clear Prediction History")
 
         st.warning(
@@ -1495,6 +1608,7 @@ elif page == "Prediction History":
             clear_database()
 
             st.success("Prediction history cleared.")
+
             st.rerun()
 
 
@@ -1512,9 +1626,11 @@ elif page == "About Project":
     )
 
     st.divider()
+
     st.subheader("Technology Stack")
 
     technologies = {
+
         "Python": "Core programming language",
         "TensorFlow / Keras": "Deep learning model",
         "MobileNetV2": "CNN architecture",
@@ -1524,13 +1640,18 @@ elif page == "About Project":
         "Pandas": "Data analysis",
         "SQLite": "Permanent prediction history",
         "ReportLab": "PDF report generation",
-        "Altair": "Interactive analytics charts"
+        "Matplotlib": "Analytics charts"
+
     }
 
     for technology, description in technologies.items():
-        st.write(f"**{technology}:** {description}")
+
+        st.write(
+            f"**{technology}:** {description}"
+        )
 
     st.divider()
+
     st.subheader("Project Workflow")
 
     st.markdown("""
@@ -1545,6 +1666,7 @@ elif page == "About Project":
     """)
 
     st.divider()
+
     st.subheader("Important Limitations")
 
     st.write(
