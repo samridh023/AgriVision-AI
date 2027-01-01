@@ -113,3 +113,20 @@ GitHub: @samridh023
 ⸻
 
 ⭐ If you find this project useful, consider giving it a star!
+
+## 📸 Application Screenshots
+
+### Home Dashboard
+![Home](screenshots/home.jpeg)
+
+### Disease Detection
+![Disease Detection](screenshots/disease_detection.jpeg)
+
+### Grad-CAM Visualization
+![Grad-CAM](screenshots/gradcam.jpeg)
+
+### Model Analytics
+![Analytics](screenshots/analytics.jpeg)
+![Analytics](screenshots/analytics2.jpeg)
+![Analytics](screenshots/analytics3.jpeg)
+![Analytics](screenshots/analytics4.jpeg)

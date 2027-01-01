@@ -1,0 +1,9 @@
+streamlit==1.41.1
+tensorflow==2.15.1
+numpy==1.26.4
+pandas
+opencv-python-headless==4.10.0.84
+Pillow==11.1.0
+reportlab
+altair
+altair==5.5.0
